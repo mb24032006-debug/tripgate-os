@@ -1,15 +1,17 @@
 import { prisma } from "@/lib/db";
 import { requireStaffPage } from "@/lib/session";
 import { roleAtLeast } from "@/lib/auth";
-import { getSettings, type EnabledModules } from "@/lib/settings";
+import { getSettings, BACKOFFICE_MODULE_KEYS, type EnabledModules } from "@/lib/settings";
+import { tx, type ErpKey } from "@/lib/i18n-erp";
 import { getLocale, t, type StringKey } from "@/lib/i18n";
-import { updateMyAccount, changeMyPassword, updateModules, addExchangeRate, deleteExchangeRate } from "./actions";
+import { updateMyAccount, changeMyPassword, updateModules, addExchangeRate, deleteExchangeRate, updateCompanyProfile } from "./actions";
 import SubmitButton from "../SubmitButton";
 import ConfirmSubmitButton from "../ConfirmSubmitButton";
 
 export const dynamic = "force-dynamic";
 
-const MODULE_LABEL_KEYS: Record<keyof EnabledModules, StringKey> = {
+type BackofficeKey = (typeof BACKOFFICE_MODULE_KEYS)[number];
+const MODULE_LABEL_KEYS: Record<Exclude<keyof EnabledModules, BackofficeKey>, StringKey> = {
   leads: "leadInbox",
   quotes: "quoteBuilder",
   support: "support",
@@ -31,6 +33,15 @@ const NOT_YET_BUILT: Set<keyof EnabledModules> = new Set(["documents", "availabi
 
 const OPERATING_MODELS = ["intermediary", "network", "tour_operator", "hybrid"];
 
+const BACKOFFICE_LABELS: Record<BackofficeKey, ErpKey> = {
+  invoicing: "modFacturation",
+  accounting: "modCompta",
+  hr: "modRh",
+  payroll: "modPaie",
+  companyDocuments: "modDocuments",
+  dashboards: "modTdb",
+};
+
 export default async function SettingsPage({
   searchParams,
 }: {
@@ -41,9 +52,11 @@ export default async function SettingsPage({
   const isAdmin = roleAtLeast(staff.role, "administrator");
   const { pwError, pwSuccess } = await searchParams;
 
-  const [{ operatingModel, enabledModules }, rates] = await Promise.all([
+  const [{ operatingModel, enabledModules }, rates, company] = await Promise.all([
     getSettings(),
     isAdmin ? prisma.exchangeRate.findMany({ orderBy: [{ fromCurrency: "asc" }, { toCurrency: "asc" }] }) : Promise.resolve([]),
+    // Soft-fails on a database the back-office migration hasn't reached yet.
+    isAdmin ? prisma.companyProfile.findFirst().catch(() => null) : Promise.resolve(null),
   ]);
 
   return (
@@ -106,7 +119,7 @@ export default async function SettingsPage({
                 </select>
               </label>
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
-                {(Object.keys(MODULE_LABEL_KEYS) as (keyof EnabledModules)[]).map((key) => {
+                {(Object.keys(MODULE_LABEL_KEYS) as (keyof typeof MODULE_LABEL_KEYS)[]).map((key) => {
                   const notYetBuilt = NOT_YET_BUILT.has(key);
                   return (
                     <label
@@ -120,7 +133,44 @@ export default async function SettingsPage({
                   );
                 })}
               </div>
+              <div className="eyebrow" style={{ marginBottom: 8 }}>{tx(locale, "backofficeModules")}</div>
+              <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 14 }}>
+                {BACKOFFICE_MODULE_KEYS.map((key) => (
+                  <label key={key} style={{ fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6 }}>
+                    <input type="checkbox" name={key} defaultChecked={enabledModules[key]} />
+                    {tx(locale, BACKOFFICE_LABELS[key])}
+                  </label>
+                ))}
+              </div>
               <SubmitButton className="btn btn-primary" pendingLabel={t(locale, "savingButton")}>{t(locale, "saveModulesButton")}</SubmitButton>
+            </form>
+          </div>
+
+          <div className="card pad fade-in" style={{ marginBottom: 18 }}>
+            <h3 style={{ marginBottom: 6, fontSize: "1rem" }}>{tx(locale, "companyHeading")}</h3>
+            <p className="muted" style={{ fontSize: "0.8rem", marginBottom: 12 }}>{tx(locale, "companyHelp")}</p>
+            <form action={updateCompanyProfile}>
+              <div className="form-grid">
+                <label className="field">{tx(locale, "legalName")}<input type="text" name="legalName" defaultValue={company?.legalName ?? "TRIPGATE SARL"} required /></label>
+                <label className="field">{tx(locale, "tradeName")}<input type="text" name="tradeName" defaultValue={company?.tradeName ?? "TripGate Morocco"} /></label>
+                <label className="field span-2">{tx(locale, "address")}<input type="text" name="address" defaultValue={company?.address ?? ""} /></label>
+                <label className="field">{tx(locale, "city")}<input type="text" name="city" defaultValue={company?.city ?? "Mohammedia"} /></label>
+                <label className="field">{tx(locale, "phone")}<input type="text" name="phone" defaultValue={company?.phone ?? ""} /></label>
+                <label className="field">{tx(locale, "email")}<input type="email" name="email" defaultValue={company?.email ?? ""} /></label>
+                <label className="field">{tx(locale, "website")}<input type="text" name="website" defaultValue={company?.website ?? ""} /></label>
+                <label className="field">ICE<input type="text" name="ice" defaultValue={company?.ice ?? ""} /></label>
+                <label className="field">IF<input type="text" name="taxId" defaultValue={company?.taxId ?? ""} /></label>
+                <label className="field">RC<input type="text" name="rc" defaultValue={company?.rc ?? ""} /></label>
+                <label className="field">Patente<input type="text" name="patente" defaultValue={company?.patente ?? ""} /></label>
+                <label className="field">CNSS<input type="text" name="cnss" defaultValue={company?.cnss ?? ""} /></label>
+                <label className="field">{tx(locale, "bankName")}<input type="text" name="bankName" defaultValue={company?.bankName ?? ""} /></label>
+                <label className="field span-2">RIB<input type="text" name="rib" defaultValue={company?.rib ?? ""} /></label>
+                <label className="field">{tx(locale, "annualRevenueTarget")}<input type="text" inputMode="decimal" name="annualRevenueTarget" defaultValue={company?.annualRevenueTargetMinor != null ? String(company.annualRevenueTargetMinor / 100) : ""} /></label>
+                <label className="field span-all">{tx(locale, "invoiceFooter")}<textarea name="invoiceFooter" rows={2} defaultValue={company?.invoiceFooter ?? ""} /></label>
+              </div>
+              <div className="form-actions">
+                <SubmitButton className="btn btn-primary" pendingLabel={t(locale, "savingButton")}>{tx(locale, "save")}</SubmitButton>
+              </div>
             </form>
           </div>
 
