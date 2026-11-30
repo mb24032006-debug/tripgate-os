@@ -37,10 +37,18 @@ model OrganizationSettings {
 model Staff {
   id           String    @id @default(cuid())
   name         String
-  email        String    @unique
+  // Optional since the team-accounts update: a colleague can sign in with their identifiant
+  // (username, "prenom.nom") alone — not every employee has an agency mailbox.
+  email        String?   @unique
+  username     String?   @unique
+  jobTitle     String?
   passwordHash String
   role         String    @default("agent") // "agent" | "manager" | "administrator"
   status       String    @default("active") // "active" | "disabled" — disabling revokes access without deleting the account's history (trips owned, notes left)
+  // Set when an Administrator issues a temporary password; the holder must choose their own at
+  // next sign-in (app/changer-mot-de-passe) before reaching anything else.
+  mustChangePassword Boolean   @default(false)
+  lastLoginAt        DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
