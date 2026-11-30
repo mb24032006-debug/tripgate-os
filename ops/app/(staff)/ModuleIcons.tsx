@@ -5,7 +5,7 @@ export type IconName =
   | "home" | "plane" | "users" | "receipt" | "calculator" | "idcard" | "wallet" | "folder" | "chart"
   | "lifebuoy" | "book" | "gear" | "shield" | "help" | "plus" | "file" | "calendar" | "clock" | "bank"
   | "landmark" | "car" | "inbox" | "bell" | "archive" | "box" | "building" | "list" | "coins" | "user"
-  | "lock" | "eye" | "login" | "refresh" | "cart" | "star" | "target" | "pulse" | "print" | "mail" | "undo";
+  | "lock" | "eye" | "login" | "refresh" | "cart" | "star" | "target" | "pulse" | "print" | "mail" | "undo" | "pen";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   home: <><path d="M3.5 11 12 4l8.5 7" /><path d="M5.5 9.5V20h13V9.5" /><path d="M10 20v-5h4v5" /></>,
@@ -48,6 +48,7 @@ const PATHS: Record<IconName, React.ReactNode> = {
   print: <><path d="M7 9V4h10v5" /><rect x="4" y="9" width="16" height="7.5" rx="1.8" /><path d="M7 14h10v6H7Z" /></>,
   mail: <><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4 7 8 6 8-6" /></>,
   undo: <><path d="M9 7 5 11l4 4" /><path d="M5 11h9a5 5 0 0 1 0 10h-2" /></>,
+  pen: <><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16Z" /><path d="m13.5 6.5 4 4" /></>,
 };
 
 export function Icon({ name, size = 18, className, style }: { name: IconName; size?: number; className?: string; style?: React.CSSProperties }) {
