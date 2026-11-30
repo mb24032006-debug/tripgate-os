@@ -9,7 +9,9 @@ const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 export type CurrentStaff = { id: string; name: string; email: string; role: string };
 
-export async function createSessionCookie(staffId: string) {
+// remember=false gives a browser-session cookie (gone when the browser closes) — the "Se souvenir de
+// moi" box on the sign-in page; the server-side Session row keeps its normal expiry either way.
+export async function createSessionCookie(staffId: string, remember = true) {
   const session = await prisma.session.create({
     data: { staffId, expiresAt: new Date(Date.now() + SESSION_DURATION_MS) },
   });
@@ -19,7 +21,7 @@ export async function createSessionCookie(staffId: string) {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
-    expires: session.expiresAt,
+    ...(remember ? { expires: session.expiresAt } : {}),
   });
 }
 
