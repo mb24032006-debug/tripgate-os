@@ -12,12 +12,18 @@ import { computeTripStage } from "@/lib/pipeline";
 import SubmitButton from "../../SubmitButton";
 import ConfirmSubmitButton from "../../ConfirmSubmitButton";
 import PipelineStepper from "../../PipelineStepper";
+import { getCurrentStaff } from "@/lib/session";
+import { roleAtLeast } from "@/lib/auth";
+import { tx, txEnum } from "@/lib/i18n-erp";
+import { money } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function TripDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const locale = await getLocale();
+  const viewer = await getCurrentStaff();
+  const canInvoice = !!viewer && roleAtLeast(viewer.role, "manager");
 
   const [trip, assignableStaff] = await Promise.all([
     prisma.trip.findUnique({
@@ -38,6 +44,13 @@ export default async function TripDetailPage({ params }: { params: Promise<{ id:
     prisma.staff.findMany({ where: { status: "active" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
   if (!trip) notFound();
+  // Read on its own and soft-failing: the trip page must keep working on a database where the
+  // back-office (invoicing) migration hasn't been applied yet.
+  const tripInvoices = canInvoice
+    ? await prisma.invoice
+        .findMany({ where: { tripId: id }, select: { id: true, number: true, kind: true, status: true, totalTtcMinor: true, currency: true }, orderBy: { createdAt: "asc" } })
+        .catch(() => [])
+    : [];
 
   const destinations: string[] = trip.requirement?.destinations ? JSON.parse(trip.requirement.destinations) : [];
   const stage = computeTripStage(trip);
@@ -374,6 +387,21 @@ export default async function TripDetailPage({ params }: { params: Promise<{ id:
             ))
           ) : (
             <p className="muted" style={{ fontSize: "0.82rem" }}>{t(locale, "bookingNotBuilt")}</p>
+          )}
+          {/* Link into Facturation: the booking's lines and internal costs become the invoice draft. */}
+          {canInvoice && (tripInvoices.length > 0 || trip.bookings.length > 0) && (
+            <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: "0.82rem" }}>
+              {tripInvoices.map((inv) => (
+                <Link key={inv.id} href={`/facturation/factures/${inv.id}`} className="link">
+                  {txEnum(locale, "kind_", inv.kind)} {inv.number ?? tx(locale, "draftNumber")} · {money(inv.totalTtcMinor, inv.currency, locale)}
+                </Link>
+              ))}
+              {trip.bookings[0] && (
+                <Link href={`/facturation/factures/nouvelle?booking=${trip.bookings[0].id}`} className="btn btn-sm btn-gold">
+                  {tx(locale, "invoiceFromTrip")}
+                </Link>
+              )}
+            </div>
           )}
         </div>
         <div className="card pad">
