@@ -50,6 +50,11 @@ For the one-off setup commands below, use Neon's **unpooled** connection string 
 `-pooler` in the hostname): pgbouncer's transaction-pooling mode can interfere with the schema
 engine's advisory locks / prepared statements during DDL.
 
+On Vercel, `npm run vercel-build` (picked up automatically) runs `prisma migrate deploy` before
+`next build`, using `DATABASE_URL_UNPOOLED` (set by Neon's Vercel integration) or `DIRECT_URL`
+when present — see `prisma.config.ts`. A failed migration fails the build, so the previous
+deployment keeps serving. To apply migrations by hand instead:
+
 ```bash
 DATABASE_URL=<unpooled Neon URL> npx prisma migrate deploy   # creates the schema
 DATABASE_URL=<unpooled Neon URL> npm run db:seed             # populates the product catalog
@@ -69,3 +74,31 @@ Bookings/Documents/Payments/Availability/Customer portal are modeled in `prisma/
 already (per the founder's "build the entire architecture now, activate features progressively"
 direction) but gated off in the nav via `OrganizationSettings.enabledModules` until there's a real
 booking/document/payment to put in them.
+
+## Module launcher & back-office modules (Nov. 2026)
+
+The home page (`/`) is now a module launcher modelled on the Compliance Expert demo, in TripGate's
+navy-and-gold business-card style; the former dashboard moved to `/voyages`. Each module has its
+own sidebar (`lib/modules.ts` is the single registry: routes, sections, role and module-flag
+gating, live counts) and its own KPI dashboard.
+
+| Module | Routes | Role | Flag |
+|---|---|---|---|
+| Voyages | `/voyages`, `/trips`, `/quotes`, `/bookings`, `/products`, `/providers`, `/archive` | Agent | — |
+| CRM | `/customers`, `/leads`, `/notifications` | Agent | `leads` |
+| Facturation | `/facturation/*` — invoices, credit notes, payments, printable invoice (`/print/facture/[id]`) | Manager | `invoicing` |
+| Comptabilité | `/comptabilite/[year]/[month]/[folder]` — monthly accounting file | Manager | `accounting` |
+| Gestion RH | `/rh/*` — employees, contracts, leave | Manager | `hr` |
+| Paie | `/paie/*` — Moroccan payslips (CNSS, AMO, IR), editable rates | Administrator | `payroll` |
+| Documents | `/documents/*` — company document register with renewal alerts | Agent (edit: Manager) | `companyDocuments` |
+| Tableaux de bord | `/tableaux-de-bord/*` — 360°, sales, collections, performance, HR | Manager | `dashboards` |
+
+- New tables come from `prisma/migrations/20261130120000_backoffice_modules` (additive only).
+  Until it is applied, the back-office modules hide themselves and the travel engine keeps working.
+- Invoices from a booking carry the accepted quote's lines and internal costs; the internal cost is
+  never printed. VAT is either standard (on the price excl. VAT) or the travel-agency margin scheme
+  (`lib/invoicing.ts`) — have the agency's accountant confirm which applies.
+- Payroll rates (IR barème, CNSS, AMO, frais professionnels…) live in the `PayrollSettings` row,
+  editable in Paie › Paramètres; `lib/payroll.ts` holds the defaults. Indicative calculation —
+  payslips must be checked before payment.
+- Strings for these modules live in `lib/i18n-erp.ts` (FR/EN), separate from `lib/i18n.ts`.
