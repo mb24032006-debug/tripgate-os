@@ -1,11 +1,17 @@
 import { redirect } from "next/navigation";
 import { getCurrentStaff } from "@/lib/session";
-import { getLocale, t } from "@/lib/i18n";
+import { getLocale } from "@/lib/i18n";
+import { tx } from "@/lib/i18n-erp";
 import { login } from "./actions";
+import { setLocale } from "../(staff)/locale-actions";
 import SubmitButton from "../(staff)/SubmitButton";
+import { Icon } from "../(staff)/ModuleIcons";
+import PasswordField from "./PasswordField";
 
 export const dynamic = "force-dynamic";
 
+// The staff sign-in card — navy and gold, same as the business cards: gold line logo, ornament
+// divider, Cormorant title, gold button. Always the dark card, whatever theme the app is set to.
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const staff = await getCurrentStaff();
   if (staff) redirect("/");
@@ -14,35 +20,55 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { error } = await searchParams;
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-      <div className="card pad fade-in" style={{ width: 360 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 20, justifyContent: "center" }}>
-          <img src="/brand/tripgate-icon.png" alt="" style={{ height: 40, width: "auto" }} />
-          <div style={{ fontFamily: "var(--font-cormorant)", fontSize: "1.25rem", fontWeight: 700, color: "var(--heading)" }}>
-            TripGate
-            <span style={{ display: "block", fontSize: "0.6rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--color-accent-gold)", fontFamily: "var(--font-inter)" }}>
-              Orchestration OS
-            </span>
-          </div>
+    <div className="login-page">
+      <div className="login-card fade-in">
+        <form action={setLocale} className="locale-pill">
+          <input type="hidden" name="returnTo" value="/login" />
+          <button type="submit" name="locale" value="fr" className={locale === "fr" ? "on" : ""}>FR</button>
+          <button type="submit" name="locale" value="en" className={locale === "en" ? "on" : ""}>EN</button>
+        </form>
+
+        <img src="/brand/tripgate-logo-gold.png" alt="TripGate" className="login-logo" />
+        <div className="gold-divider narrow" style={{ margin: "14px auto 10px" }}>
+          <span />
         </div>
-        {error && (
-          <p style={{ background: "var(--color-danger-soft)", color: "var(--color-danger)", padding: "8px 12px", borderRadius: 8, fontSize: "0.82rem", marginBottom: 14 }}>
-            {t(locale, "loginErrorMessage")}
-          </p>
-        )}
-        <form action={login} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <label style={{ fontSize: "0.8rem" }}>
-            <div className="muted" style={{ marginBottom: 4 }}>{t(locale, "loginEmailLabel")}</div>
-            <input type="email" name="email" required autoFocus style={{ width: "100%" }} />
+        <div className="eyebrow" style={{ textAlign: "center" }}>{tx(locale, "loginEyebrow")}</div>
+        <h1>{tx(locale, "loginTitle")}</h1>
+        <p className="login-sub">{tx(locale, "loginSub")}</p>
+
+        {error && <p className="login-error">{tx(locale, "loginError")}</p>}
+
+        <form action={login}>
+          <label className="login-field">
+            <div className="lf-label">{tx(locale, "loginIdLabel")}</div>
+            <div className="login-input">
+              <Icon name="user" size={16} className="lead" />
+              <input type="email" name="email" required autoFocus autoComplete="username" placeholder={tx(locale, "loginIdPlaceholder")} />
+            </div>
           </label>
-          <label style={{ fontSize: "0.8rem" }}>
-            <div className="muted" style={{ marginBottom: 4 }}>{t(locale, "loginPasswordLabel")}</div>
-            <input type="password" name="password" required style={{ width: "100%" }} />
-          </label>
-          <SubmitButton className="btn btn-primary" pendingLabel={t(locale, "loginSigningInButton")}>
-            {t(locale, "loginButton")}
+          <PasswordField label={tx(locale, "loginPwLabel")} toggleLabel={tx(locale, "showPassword")} />
+
+          <div className="login-row">
+            <label>
+              <input type="checkbox" name="remember" defaultChecked />
+              {tx(locale, "loginRemember")}
+            </label>
+            <details>
+              <summary>{tx(locale, "loginForgot")}</summary>
+              <p>{tx(locale, "loginForgotHelp")}</p>
+            </details>
+          </div>
+
+          <SubmitButton className="btn btn-gold login-submit" pendingLabel={tx(locale, "loginSubmitting")}>
+            <Icon name="login" size={16} />
+            {tx(locale, "loginSubmit")}
           </SubmitButton>
         </form>
+
+        <div className="login-foot">
+          <Icon name="lock" size={14} />
+          <span>{tx(locale, "loginFoot")}</span>
+        </div>
       </div>
     </div>
   );

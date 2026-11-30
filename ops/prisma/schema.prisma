@@ -78,7 +78,8 @@ model Customer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  trips Trip[]
+  trips    Trip[]
+  invoices Invoice[]
 }
 
 // The taxonomy that makes a brand-new product type a data change, not a schema change.
@@ -207,6 +208,7 @@ model Trip {
   documents      Document[]
   payments       Payment[]
   supportTickets SupportTicket[]
+  invoices       Invoice[]
 }
 
 // The other half of what Omra & Hajj actually needs, per the founder's own scoping: a quote can
@@ -507,4 +509,223 @@ model KnowledgeArticleLink {
   subjectId        String
   relationshipRole String? // e.g. "cancellation policy" | "primary procedure" | "related"
   createdAt        DateTime         @default(now())
+}
+
+// ================================================================================================
+// Back-office modules (Facturation, Comptabilité, RH, Paie, Documents) — added with the module
+// launcher redesign. Same conventions as everything above: money in *Minor Int, status/kind fields
+// as plain strings with allowed values documented inline, JSON blobs as String.
+// ================================================================================================
+
+// Singleton: the legal identity printed on every invoice and payslip header (Moroccan invoices must
+// carry ICE, IF, RC, patente and CNSS of the issuer), plus the annual revenue target the
+// "Tableaux de bord" module measures progress against.
+model CompanyProfile {
+  id                       String   @id @default(cuid())
+  legalName                String   @default("TRIPGATE SARL")
+  tradeName                String?
+  address                  String?
+  city                     String?
+  phone                    String?
+  email                    String?
+  website                  String?
+  ice                      String?
+  rc                       String?
+  taxId                    String? // Identifiant fiscal (IF)
+  patente                  String?
+  cnss                     String?
+  bankName                 String?
+  rib                      String?
+  invoiceFooter            String?
+  annualRevenueTargetMinor Int?
+  updatedAt                DateTime @updatedAt
+}
+
+// One table for invoices AND credit notes (avoirs) — a credit note is the same document shape with
+// opposite effect, linked back to the invoice it credits. `number` is only assigned when the
+// document is issued (FA-2026-0001 / AV-2026-0001): drafts never consume a number, so the issued
+// sequence has no gaps, which Moroccan bookkeeping expects.
+model Invoice {
+  id                String    @id @default(cuid())
+  number            String?   @unique
+  kind              String    @default("invoice") // "invoice" | "credit_note"
+  status            String    @default("draft") // "draft" | "issued" | "paid" | "cancelled" — "partially paid" is derived from payments, never stored
+  customerId        String
+  customer          Customer  @relation(fields: [customerId], references: [id])
+  tripId            String?
+  trip              Trip?     @relation(fields: [tripId], references: [id])
+  creditedInvoiceId String?
+  creditedInvoice   Invoice?  @relation("CreditNotes", fields: [creditedInvoiceId], references: [id])
+  creditNotes       Invoice[] @relation("CreditNotes")
+  // Snapshot of the client's identity at issue time — a customer record edited later must never
+  // rewrite an invoice already sent.
+  clientName        String
+  clientIce         String?
+  clientAddress     String?
+  issueDate         DateTime  @default(now())
+  dueDate           DateTime?
+  currency          String    @default("MAD")
+  // "standard": VAT on each line's price excluding tax. "margin": travel-agency margin scheme —
+  // prices are all-inclusive and VAT is due on (price − cost); see lib/invoicing.ts.
+  vatRegime         String    @default("standard")
+  notes             String?
+  issuedAt          DateTime?
+  // Kept in step with the lines by lib/invoicing.ts's recomputeInvoiceTotals on every line change,
+  // so dashboards can aggregate with a plain SUM instead of loading every line.
+  totalHtMinor      Int       @default(0)
+  totalVatMinor     Int       @default(0)
+  totalTtcMinor     Int       @default(0)
+  totalCostMinor    Int       @default(0)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  lines    InvoiceLine[]
+  payments InvoicePayment[]
+}
+
+model InvoiceLine {
+  id             String   @id @default(cuid())
+  invoiceId      String
+  invoice        Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description    String
+  quantity       Int      @default(1)
+  // Excluding VAT under the standard regime; all-inclusive under the margin regime.
+  unitPriceMinor Int
+  vatRate        Int      @default(20) // percent: 0 | 10 | 20
+  // Internal cost price — used for margin and margin-scheme VAT, NEVER printed on the invoice.
+  unitCostMinor  Int      @default(0)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model InvoicePayment {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  paidAt      DateTime
+  amountMinor Int
+  method      String   @default("transfer") // "transfer" | "cash" | "check" | "card" | "other"
+  reference   String?
+  createdAt   DateTime @default(now())
+}
+
+// The monthly accounting folder (dossier comptable) — everything that isn't a sales invoice
+// (those come straight from Invoice). One row per purchase invoice, mission order, bank movement,
+// tax payment or miscellaneous document, filed by date into its month.
+model AccountingEntry {
+  id             String   @id @default(cuid())
+  category       String // "purchase" | "mission" | "bank" | "tax" | "misc"
+  date           DateTime
+  label          String
+  counterparty   String? // supplier, bank, administration, employee on mission
+  reference      String? // supplier invoice no., statement line, declaration no.
+  amountTtcMinor Int      @default(0)
+  vatMinor       Int      @default(0) // deductible VAT (purchases)
+  direction      String   @default("out") // "in" | "out" — bank movements and misc
+  taxType        String? // "tva" | "is" | "ir" | "cnss" | "other" — tax payments only
+  fileUrl        String?
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// HR record of a person employed by the agency — independent of Staff (an app login): not every
+// employee needs an account, and an account can be removed without touching HR history.
+model Employee {
+  id              String    @id @default(cuid())
+  matricule       String?   @unique
+  firstName       String
+  lastName        String
+  cin             String?
+  cnssNumber      String?
+  birthDate       DateTime?
+  email           String?
+  phone           String?
+  address         String?
+  jobTitle        String?
+  department      String?
+  hireDate        DateTime
+  contractType    String    @default("cdi") // "cdi" | "cdd" | "anapec" | "internship" | "freelance"
+  contractEnd     DateTime?
+  trialEnd        DateTime?
+  baseSalaryMinor Int       @default(0) // monthly gross base salary
+  maritalStatus   String? // "single" | "married" | "divorced" | "widowed"
+  dependants      Int       @default(0) // persons at charge, for the IR family deduction
+  status          String    @default("active") // "active" | "left"
+  leftAt          DateTime?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  leaveRequests LeaveRequest[]
+  payslips      Payslip[]
+}
+
+model LeaveRequest {
+  id         String    @id @default(cuid())
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+  type       String    @default("paid") // "paid" | "sick" | "unpaid" | "exceptional" | "maternity"
+  startDate  DateTime
+  endDate    DateTime
+  days       Float
+  status     String    @default("pending") // "pending" | "approved" | "rejected"
+  reason     String?
+  decidedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+// Singleton holding the payroll rates (CNSS, AMO, IR barème…) as JSON — rates change with each
+// finance law, so they are data an Administrator edits, not constants baked into a deploy.
+model PayrollSettings {
+  id        String   @id @default(cuid())
+  data      String
+  updatedAt DateTime @updatedAt
+}
+
+// One payslip per employee per month. Every computed figure is stored (not recomputed on read) so
+// a later rate change never rewrites a payslip already validated; `details` keeps the full
+// breakdown and the rates used.
+model Payslip {
+  id                   String   @id @default(cuid())
+  employeeId           String
+  employee             Employee @relation(fields: [employeeId], references: [id])
+  period               String // "2026-11"
+  status               String   @default("draft") // "draft" | "validated" | "paid"
+  baseSalaryMinor      Int
+  seniorityBonusMinor  Int      @default(0)
+  bonusesMinor         Int      @default(0) // taxable bonuses
+  overtimeMinor        Int      @default(0)
+  allowancesMinor      Int      @default(0) // non-taxable allowances (transport, meal)
+  advanceMinor         Int      @default(0) // salary advance withheld this month
+  grossMinor           Int
+  cnssEmployeeMinor    Int
+  amoEmployeeMinor     Int
+  irMinor              Int
+  netPayMinor          Int
+  employerChargesMinor Int
+  employerCostMinor    Int
+  details              String
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([employeeId, period])
+}
+
+// The company's own document register (statutes, licences, contracts, tax certificates, notes de
+// service…), distinct from Document above, which holds a traveller's passport/visa/ticket for one
+// trip. `expiresAt` drives the renewal alerts.
+model CompanyDocument {
+  id          String    @id @default(cuid())
+  folder      String // "notes" | "admin" | "contracts" | "hr" | "tax" | "quality" | "mail" | "minutes"
+  title       String
+  reference   String?
+  description String?
+  issuedAt    DateTime?
+  expiresAt   DateTime?
+  fileUrl     String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 }

@@ -20,7 +20,7 @@ export async function login(formData: FormData) {
     redirect("/login?error=1");
   }
 
-  await createSessionCookie(staff.id);
+  await createSessionCookie(staff.id, formData.get("remember") === "on");
   redirect("/");
 }
 

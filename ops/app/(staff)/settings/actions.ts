@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { requireRole } from "@/lib/session";
+import { BACKOFFICE_MODULE_KEYS } from "@/lib/settings";
+import { optStr, parseAmountToMinor, str } from "@/lib/format";
 
 // Every signed-in staff member can edit their own name/email — no role floor beyond being logged
 // in at all, same baseline as everything else in this app that isn't explicitly gated higher.
@@ -51,6 +53,7 @@ export async function updateModules(formData: FormData) {
   const operatingModel = String(formData.get("operatingModel") ?? "intermediary");
   const moduleKeys = [
     "leads", "quotes", "support", "bookings", "documents", "payments", "knowledgeBase", "availability", "customerPortal",
+    ...BACKOFFICE_MODULE_KEYS,
   ] as const;
   const enabledModules = Object.fromEntries(moduleKeys.map((key) => [key, formData.get(key) === "on"]));
 
@@ -91,5 +94,35 @@ export async function deleteExchangeRate(formData: FormData) {
   await requireRole("administrator");
   const id = String(formData.get("id"));
   await prisma.exchangeRate.delete({ where: { id } });
+  revalidatePath("/settings");
+}
+
+// Administrator-only — the issuer identity printed on invoices and payslips, plus the annual
+// revenue target the dashboards measure against. Singleton row, created on first save.
+export async function updateCompanyProfile(formData: FormData) {
+  await requireRole("administrator");
+  const opt = (k: string) => optStr(formData.get(k));
+  const target = parseAmountToMinor(formData.get("annualRevenueTarget"));
+  const data = {
+    legalName: str(formData.get("legalName")) || "TRIPGATE SARL",
+    tradeName: opt("tradeName"),
+    address: opt("address"),
+    city: opt("city"),
+    phone: opt("phone"),
+    email: opt("email"),
+    website: opt("website"),
+    ice: opt("ice"),
+    rc: opt("rc"),
+    taxId: opt("taxId"),
+    patente: opt("patente"),
+    cnss: opt("cnss"),
+    bankName: opt("bankName"),
+    rib: opt("rib"),
+    invoiceFooter: opt("invoiceFooter"),
+    annualRevenueTargetMinor: Number.isFinite(target) && target > 0 ? target : null,
+  };
+  const existing = await prisma.companyProfile.findFirst();
+  if (existing) await prisma.companyProfile.update({ where: { id: existing.id }, data });
+  else await prisma.companyProfile.create({ data });
   revalidatePath("/settings");
 }

@@ -10,9 +10,12 @@ import LocaleSwitcher from "./LocaleSwitcher";
 import ThemeToggle from "./ThemeToggle";
 import NavLinks from "./NavLinks";
 import NotificationBell from "./NotificationBell";
+import Link from "next/link";
+import { buildModules, loadNavCounts } from "@/lib/modules";
+import { tx } from "@/lib/i18n-erp";
 import { SearchIcon } from "./icons";
 
-// The staff app shell (sidebar, topbar search, locale switcher, mobile nav toggle) — everything
+// The staff app shell (module-aware sidebar, topbar search, locale switcher, mobile nav toggle) — everything
 // under this route group inherits it; app/quotes/[id]/view (outside the group) does not. Also
 // where sign-in is actually enforced for the whole shell: no session -> /login, before anything
 // below renders. Individual Server Actions still check their own role requirement independently
@@ -33,34 +36,13 @@ export default async function StaffLayout({ children }: { children: React.ReactN
     isRead: n.isRead,
   }));
 
-  const navItems = [
-    { href: "/", label: t(locale, "dashboard"), show: true },
-    // The customer is the centre of the model, not the trip — one person, many trips down the
-    // years. Placed ahead of Trips for that reason; both are foundational, never gated behind a
-    // module flag, the same way Products/Providers are foundational rather than a "feature" to unlock.
-    { href: "/customers", label: t(locale, "customers"), show: true },
-    { href: "/trips", label: t(locale, "trips"), show: true },
-    { href: "/leads", label: t(locale, "leadInbox"), show: enabledModules.leads },
-    { href: "/quotes", label: t(locale, "quoteBuilder"), show: enabledModules.quotes },
-    { href: "/products", label: t(locale, "products"), show: true },
-    { href: "/providers", label: t(locale, "providers"), show: true },
-    { href: "/bookings", label: t(locale, "bookings"), show: enabledModules.bookings },
-    { href: "/documents", label: t(locale, "documents"), show: enabledModules.documents },
-    // "View payments" / "View tickets" are Manager+ capabilities per the founder's role spec —
-    // Agents still record a payment or resolve a ticket from within a trip they're working
-    // (that's "respond to clients," an Agent baseline), but the cross-agency ledger/queue views
-    // are oversight, not casework.
-    { href: "/payments", label: t(locale, "payments"), show: enabledModules.payments && roleAtLeast(staff.role, "manager") },
-    { href: "/support", label: t(locale, "support"), show: enabledModules.support && roleAtLeast(staff.role, "manager") },
-    { href: "/knowledge", label: t(locale, "knowledgeBase"), show: enabledModules.knowledgeBase },
-    { href: "/archive", label: t(locale, "archiveNav"), show: true },
-    { href: "/staff", label: t(locale, "staffNav"), show: roleAtLeast(staff.role, "administrator") },
-    { href: "/settings", label: t(locale, "settingsNav"), show: true },
+  const counts = await loadNavCounts();
+  const modules = buildModules(locale, staff.role, enabledModules, counts);
+  const options = [
+    { href: "/settings", label: tx(locale, "settings"), icon: "gear" as const },
+    ...(roleAtLeast(staff.role, "administrator") ? [{ href: "/staff", label: tx(locale, "team"), icon: "shield" as const }] : []),
+    { href: "/help", label: tx(locale, "help"), icon: "help" as const },
   ];
-
-  // Reference, not data — always visible, never gated by a module flag, kept visually separate
-  // from the pipeline pages below.
-  const helpItem = { href: "/help", label: t(locale, "needHelp") };
 
   return (
     <>
@@ -75,22 +57,27 @@ export default async function StaffLayout({ children }: { children: React.ReactN
             flex: "0 0 var(--sidebar-width)",
             background: "var(--color-primary-blue-deep)",
             color: "#fff",
-            padding: "20px 0",
+            padding: "18px 0 14px",
             height: "100vh",
             overflowY: "auto",
           }}
         >
-          <div style={{ padding: "0 20px 18px", display: "flex", alignItems: "center", gap: 10 }}>
-            {/* The real brand mark, cropped to just the icon glyph — the pre-baked lockup's
-                wordmark is navy ink, which disappears against this same navy background; the
-                icon's own lettering sits on its opaque gold fill, so it stays legible regardless
-                of what's behind it. */}
-            <img src="/brand/tripgate-icon.png" alt="" style={{ height: 36, width: "auto", flexShrink: 0 }} />
-            <div style={{ fontFamily: "var(--font-cormorant)", fontSize: "1.2rem", fontWeight: 700 }}>
-              TripGate <span style={{ display: "block", fontSize: "0.6rem", letterSpacing: "0.12em", textTransform: "uppercase", color: "var(--color-accent-gold)", fontFamily: "var(--font-inter)" }}>Orchestration OS</span>
-            </div>
+          <Link href="/" className="sidebar-brand">
+            <img src="/brand/tripgate-logo-gold.png" alt="TripGate" />
+            <span className="tagline">Orchestration OS</span>
+          </Link>
+          <NavLinks
+            modules={modules}
+            homeLabel={tx(locale, "home")}
+            modulesLabel={tx(locale, "modulesSection")}
+            optionsLabel={tx(locale, "optionsSection")}
+            options={options}
+            accountingCounts={counts.accountingByMonth}
+          />
+          <div className="sidebar-user">
+            <div style={{ fontWeight: 700 }}>{staff.name}</div>
+            <div className="role">{statusLabel(locale, staff.role)}</div>
           </div>
-          <NavLinks items={navItems.filter((n) => n.show)} helpItem={helpItem} />
         </aside>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div
@@ -110,20 +97,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
               <SearchIcon size={15} />
               <input type="text" name="q" placeholder={t(locale, "searchPlaceholder")} />
             </form>
-            <span
-              style={{
-                background: "var(--color-neutral-100)",
-                border: "1px solid var(--color-neutral-200)",
-                borderRadius: 999,
-                padding: "5px 12px",
-                fontSize: "0.78rem",
-                fontWeight: 700,
-                color: "var(--heading)",
-                textTransform: "capitalize",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {t(locale, "operatingModel")}: {operatingModel}
+            <span className="model-pill">
+              {t(locale, "operatingModel")}: {statusLabel(locale, operatingModel)}
             </span>
             <div style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
               <NotificationBell
@@ -138,9 +113,6 @@ export default async function StaffLayout({ children }: { children: React.ReactN
               />
               <ThemeToggle theme={theme} label={t(locale, theme === "dark" ? "themeToggleToLight" : "themeToggleToDark")} />
               <LocaleSwitcher locale={locale} />
-              <span className="muted" style={{ fontSize: "0.76rem", whiteSpace: "nowrap" }}>
-                {statusLabel(locale, staff.role)}
-              </span>
               <form action={logout}>
                 <button type="submit" className="btn" style={{ fontSize: "0.76rem" }}>{t(locale, "logoutButton")}</button>
               </form>
