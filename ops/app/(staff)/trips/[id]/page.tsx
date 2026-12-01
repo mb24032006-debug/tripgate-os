@@ -15,6 +15,7 @@ import PipelineStepper from "../../PipelineStepper";
 import { getCurrentStaff } from "@/lib/session";
 import { roleAtLeast } from "@/lib/auth";
 import { tx, txEnum } from "@/lib/i18n-erp";
+import { docHref } from "@/lib/invoicing";
 import { money } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -392,7 +393,7 @@ export default async function TripDetailPage({ params }: { params: Promise<{ id:
           {canInvoice && (tripInvoices.length > 0 || trip.bookings.length > 0) && (
             <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: "0.82rem" }}>
               {tripInvoices.map((inv) => (
-                <Link key={inv.id} href={`/facturation/factures/${inv.id}`} className="link">
+                <Link key={inv.id} href={docHref(inv.kind, inv.id)} className="link">
                   {txEnum(locale, "kind_", inv.kind)} {inv.number ?? tx(locale, "draftNumber")} · {money(inv.totalTtcMinor, inv.currency, locale)}
                 </Link>
               ))}

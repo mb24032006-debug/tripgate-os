@@ -51,9 +51,12 @@ For the one-off setup commands below, use Neon's **unpooled** connection string 
 engine's advisory locks / prepared statements during DDL.
 
 On Vercel, `npm run vercel-build` (picked up automatically) runs `prisma migrate deploy` before
-`next build`, using `DATABASE_URL_UNPOOLED` (set by Neon's Vercel integration) or `DIRECT_URL`
-when present — see `prisma.config.ts`. A failed migration fails the build, so the previous
-deployment keeps serving. To apply migrations by hand instead:
+`next build` over the direct connection: `DATABASE_URL_UNPOOLED` (set by Neon's Vercel
+integration) or `DIRECT_URL` when present, otherwise `DATABASE_URL` with `-pooler` removed from
+the host (`prisma/direct-url.mjs`). Just before, `prisma/release-stale-migrate-lock.mjs` frees
+Prisma's migration lock if a killed build left it on a session idle for more than 2 minutes
+(symptom: P1002 "timed out trying to acquire a postgres advisory lock"). A failed migration fails
+the build, so the previous deployment keeps serving. To apply migrations by hand instead:
 
 ```bash
 DATABASE_URL=<unpooled Neon URL> npx prisma migrate deploy   # creates the schema
@@ -86,7 +89,7 @@ gating, live counts) and its own KPI dashboard.
 |---|---|---|---|
 | Voyages | `/voyages`, `/trips`, `/quotes`, `/bookings`, `/products`, `/providers`, `/archive` | Agent | — |
 | CRM | `/customers`, `/leads`, `/notifications` | Agent | `leads` |
-| Facturation | `/facturation/*` — invoices, credit notes, payments, printable invoice (`/print/facture/[id]`) | Manager | `invoicing` |
+| Facturation | `/facturation/*` — billing clients, purchase orders, delivery notes, invoices, credit notes, payments, printable documents (`/print/facture/[id]`) | Manager | `invoicing` |
 | Comptabilité | `/comptabilite/[year]/[month]/[folder]` — monthly accounting file | Manager | `accounting` |
 | Gestion RH | `/rh/*` — employees, contracts, leave | Manager | `hr` |
 | Paie | `/paie/*` — Moroccan payslips (CNSS, AMO, IR), editable rates | Administrator | `payroll` |
@@ -102,6 +105,21 @@ gating, live counts) and its own KPI dashboard.
   editable in Paie › Paramètres; `lib/payroll.ts` holds the defaults. Indicative calculation —
   payslips must be checked before payment.
 - Strings for these modules live in `lib/i18n-erp.ts` (FR/EN), separate from `lib/i18n.ts`.
+
+## Facturation — clients, bons de commande, bons de livraison
+
+- **Clients** (`/facturation/clients`): the billing profile lives on the CRM `Customer` row (type,
+  ICE, address, VAT yes/no, payment terms, currency, notes). Every new document copies it; a
+  VAT-exempt client gets 0 % lines, and an invoice's due date follows from the payment terms
+  (`dueDateFor` in `lib/invoicing.ts`).
+- **Documents** share the `Invoice` table, told apart by `kind`: `invoice` (FA-), `credit_note`
+  (AV-), `purchase_order` (BC-), `delivery_note` (BL-), each numbered per year at issue.
+  BC → BL → Facture conversions copy the lines and set `sourceId`; the source shows "Transformé"
+  until the derived document is deleted or cancelled.
+- Only invoices and credit notes (`BILLING_KINDS`) count in receivables, accounting and
+  dashboards. The printed delivery note shows no prices and carries signature boxes.
+- Migration `20261201120000_billing_clients_documents` (additive) adds the billing columns to
+  `Customer` and `paymentTerms` / `sourceId` to `Invoice`.
 
 ## Team accounts (Équipe & accès)
 

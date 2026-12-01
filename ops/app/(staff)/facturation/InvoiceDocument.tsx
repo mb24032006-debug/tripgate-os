@@ -1,5 +1,5 @@
 import type { Locale } from "@/lib/i18n";
-import { tx } from "@/lib/i18n-erp";
+import { tx, type ErpKey } from "@/lib/i18n-erp";
 import { amountInWords, invoiceTotals, lineAmounts } from "@/lib/invoicing";
 import { fmtDate, money } from "@/lib/format";
 
@@ -34,6 +34,15 @@ type Doc = {
   notes: string | null;
   lines: { id: string; description: string; quantity: number; unitPriceMinor: number; vatRate: number; unitCostMinor: number }[];
   creditedInvoice?: { number: string | null } | null;
+  paymentTerms?: string | null;
+  source?: { kind: string; number: string | null } | null;
+};
+
+const TITLE: Record<string, ErpKey> = {
+  invoice: "invoiceHeader",
+  credit_note: "creditNoteHeader",
+  purchase_order: "purchaseOrderHeader",
+  delivery_note: "deliveryNoteHeader",
 };
 
 // The invoice as the customer receives it — the same component renders the live preview beside the
@@ -45,7 +54,10 @@ export default function InvoiceDocument({ doc, company, locale }: { doc: Doc; co
   const margin = doc.vatRegime === "margin";
   const t = invoiceTotals(doc.lines, doc.vatRegime);
   const isCredit = doc.kind === "credit_note";
-  const title = isCredit ? L("creditNoteHeader") : L("invoiceHeader");
+  const isInvoice = doc.kind === "invoice";
+  // A delivery note lists what was delivered — quantities, no prices — and is signed on receipt.
+  const isDelivery = doc.kind === "delivery_note";
+  const title = L(TITLE[doc.kind] ?? "invoiceHeader");
   const m = (v: number) => money(v, doc.currency, locale);
   const ids = company
     ? [
@@ -73,8 +85,9 @@ export default function InvoiceDocument({ doc, company, locale }: { doc: Doc; co
           <div style={{ fontFamily: "var(--font-cormorant), serif", fontSize: 30, fontWeight: 600, color: "#0d1628", lineHeight: 1 }}>{title}</div>
           <div style={{ fontWeight: 700, marginTop: 6 }}>N° {doc.number ?? `— ${L("draftNumber")} —`}</div>
           <div className="doc-muted" style={{ fontSize: 12, marginTop: 4 }}>
-            {L("issueDate")} : {fmtDate(doc.issueDate, locale)}
-            {doc.dueDate && !isCredit && <div>{L("dueDate")} : {fmtDate(doc.dueDate, locale)}</div>}
+            {isInvoice || isCredit ? L("issueDate") : L("docDate")} : {fmtDate(doc.issueDate, locale)}
+            {doc.dueDate && isInvoice && <div>{L("dueDate")} : {fmtDate(doc.dueDate, locale)}</div>}
+            {doc.source?.number && <div>{L("derivedFrom", { doc: tx(locale, TITLE[doc.source.kind] ?? "invoiceHeader").toLowerCase(), number: doc.source.number })}</div>}
             {isCredit && doc.creditedInvoice?.number && <div>{L("creditsInvoice", { number: doc.creditedInvoice.number })}</div>}
           </div>
         </div>
@@ -96,9 +109,13 @@ export default function InvoiceDocument({ doc, company, locale }: { doc: Doc; co
           <tr>
             <th>{L("colDescription")}</th>
             <th className="num">{L("colQty")}</th>
-            <th className="num">{margin ? L("colUnitPriceTtc") : L("colUnitPriceHt")}</th>
-            {!margin && <th className="num">{L("colVatRate")}</th>}
-            <th className="num">{margin ? L("colTtc") : L("colHt")}</th>
+            {!isDelivery && (
+              <>
+                <th className="num">{margin ? L("colUnitPriceTtc") : L("colUnitPriceHt")}</th>
+                {!margin && <th className="num">{L("colVatRate")}</th>}
+                <th className="num">{margin ? L("colTtc") : L("colHt")}</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -113,15 +130,20 @@ export default function InvoiceDocument({ doc, company, locale }: { doc: Doc; co
               <tr key={l.id}>
                 <td>{l.description}</td>
                 <td className="num">{l.quantity}</td>
-                <td className="num">{m(l.unitPriceMinor)}</td>
-                {!margin && <td className="num">{l.vatRate} %</td>}
-                <td className="num">{m(margin ? a.ttcMinor : a.htMinor)}</td>
+                {!isDelivery && (
+                  <>
+                    <td className="num">{m(l.unitPriceMinor)}</td>
+                    {!margin && <td className="num">{l.vatRate} %</td>}
+                    <td className="num">{m(margin ? a.ttcMinor : a.htMinor)}</td>
+                  </>
+                )}
               </tr>
             );
           })}
         </tbody>
       </table>
 
+      {!isDelivery && (
       <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
         <table className="doc-totals" style={{ width: "auto", minWidth: 300 }}>
           <tbody>
@@ -156,17 +178,39 @@ export default function InvoiceDocument({ doc, company, locale }: { doc: Doc; co
         </table>
       </div>
 
-      <p style={{ marginTop: 14, fontStyle: "italic" }}>
-        {L("amountInWords", { doc: isCredit ? L("creditNoteHeader").toLowerCase() : L("invoiceHeader").toLowerCase(), words: amountInWords(t.ttcMinor, doc.currency, locale) })}
-      </p>
-      {margin && <p className="doc-muted" style={{ fontSize: 11.5 }}>{L("marginSchemeMention")}</p>}
+      )}
+
+      {!isDelivery && (
+        <p style={{ marginTop: 14, fontStyle: "italic" }}>
+          {/* "la présente facture" but "le présent bon de commande" */}
+          {L(doc.kind === "purchase_order" ? "amountInWordsM" : "amountInWords", { doc: title.toLowerCase(), words: amountInWords(t.ttcMinor, doc.currency, locale) })}
+        </p>
+      )}
+      {margin && !isDelivery && <p className="doc-muted" style={{ fontSize: 11.5 }}>{L("marginSchemeMention")}</p>}
       {doc.notes && <p style={{ whiteSpace: "pre-line" }}>{doc.notes}</p>}
 
-      {(company?.rib || company?.invoiceFooter) && (
+      {isDelivery && (
+        <div className="doc-sign">
+          <div>
+            <strong>{L("signClient")}</strong>
+            <div className="doc-muted" style={{ marginTop: 6 }}>{L("receivedOn")}</div>
+          </div>
+          <div>
+            <strong>{L("signCompany")}</strong>
+          </div>
+        </div>
+      )}
+
+      {!isDelivery && ((doc.paymentTerms && !isCredit) || company?.rib || company?.invoiceFooter) && (
         <div style={{ marginTop: 14, fontSize: 12 }}>
+          {doc.paymentTerms && !isCredit && (
+            <div>
+              <strong>{L("paymentTerms")} :</strong> {L(`term_${doc.paymentTerms}` as ErpKey)}
+            </div>
+          )}
           {company?.rib && (
             <div>
-              <strong>{L("paymentTerms")} :</strong> {company.bankName ? `${company.bankName} — ` : ""}
+              <strong>{L("bankDetails")} :</strong> {company.bankName ? `${company.bankName} — ` : ""}
               {L("sellerRib")} {company.rib}
             </div>
           )}

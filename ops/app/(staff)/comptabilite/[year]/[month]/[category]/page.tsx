@@ -5,7 +5,7 @@ import { getLocale } from "@/lib/i18n";
 import { tx, txEnum, MONTHS, type ErpKey } from "@/lib/i18n-erp";
 import { requireStaffPage } from "@/lib/session";
 import { dateInput, fmtDate, money, monthRange } from "@/lib/format";
-import { loadInvoiceLedger, STATUS_BADGE } from "@/lib/invoicing";
+import { BILLING_KINDS, loadInvoiceLedger, STATUS_BADGE } from "@/lib/invoicing";
 import { FOLDERS } from "../../../categories";
 import { addAccountingEntry, deleteAccountingEntry } from "../../../actions";
 import SubmitButton from "../../../../SubmitButton";
@@ -53,7 +53,7 @@ export default async function AccountingFolder({ params }: { params: Promise<{ y
   );
 
   if (folder.key === "sales") {
-    const rows = await loadInvoiceLedger({ issueDate: { gte: start, lt: end }, status: { notIn: ["draft", "cancelled"] } });
+    const rows = await loadInvoiceLedger({ kind: { in: [...BILLING_KINDS] }, issueDate: { gte: start, lt: end }, status: { notIn: ["draft", "cancelled"] } });
     const total = rows.reduce((s, r) => s + (r.kind === "credit_note" ? -1 : 1) * r.totalTtcMinor, 0);
     return (
       <div>

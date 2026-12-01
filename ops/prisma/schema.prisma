@@ -83,6 +83,15 @@ model Customer {
   // active. A permanent delete (Archive section only) still requires zero trips first — Trip's own
   // FK to Customer is non-nullable, so nothing here silently orphans a Trip row.
   archivedAt DateTime?
+  // Billing profile (Facturation › Nouveau client) — all optional, so a travel lead saved with just
+  // a name and phone stays valid; filled in when the customer is invoiced.
+  clientType    String? // "administration" | "association" | "key_account" | "company" | "individual" | "other"
+  ice           String?
+  address       String?
+  vatApplicable Boolean  @default(true) // false: invoices to this client default to 0 % VAT
+  paymentTerms  String? // code from lib/invoicing.ts's PAYMENT_TERMS, e.g. "days_30"
+  currency      String? // default invoice currency, e.g. "MAD" | "EUR"
+  notes         String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -556,7 +565,9 @@ model CompanyProfile {
 model Invoice {
   id                String    @id @default(cuid())
   number            String?   @unique
-  kind              String    @default("invoice") // "invoice" | "credit_note"
+  // "invoice" | "credit_note" | "purchase_order" (bon de commande) | "delivery_note" (bon de
+  // livraison). Only invoices and credit notes count in accounting, dashboards and receivables.
+  kind              String    @default("invoice")
   status            String    @default("draft") // "draft" | "issued" | "paid" | "cancelled" — "partially paid" is derived from payments, never stored
   customerId        String
   customer          Customer  @relation(fields: [customerId], references: [id])
@@ -565,6 +576,11 @@ model Invoice {
   creditedInvoiceId String?
   creditedInvoice   Invoice?  @relation("CreditNotes", fields: [creditedInvoiceId], references: [id])
   creditNotes       Invoice[] @relation("CreditNotes")
+  // The document this one was created from: purchase order → delivery note → invoice.
+  sourceId          String?
+  source            Invoice?  @relation("DerivedDocs", fields: [sourceId], references: [id])
+  derived           Invoice[] @relation("DerivedDocs")
+  paymentTerms      String? // snapshot of the client's payment terms (PAYMENT_TERMS code)
   // Snapshot of the client's identity at issue time — a customer record edited later must never
   // rewrite an invoice already sent.
   clientName        String

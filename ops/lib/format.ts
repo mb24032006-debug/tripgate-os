@@ -14,6 +14,15 @@ export function money(amountMinor: number | null | undefined, currency = "MAD", 
   return `${n} ${CURRENCY_LABEL[currency] ?? currency}`;
 }
 
+// Sums kept per currency — a client billed in MAD and EUR shows "12 000,00 DH + 800,00 EUR",
+// never one figure that silently adds dirhams to euros.
+export function moneyByCurrency(rows: { currency: string; minor: number }[], locale: Locale = "fr"): string {
+  const m = new Map<string, number>();
+  for (const r of rows) if (r.minor) m.set(r.currency, (m.get(r.currency) ?? 0) + r.minor);
+  if (m.size === 0) return "—";
+  return [...m.entries()].map(([c, v]) => money(v, c, locale)).join(" + ");
+}
+
 // Short form for KPI tiles and chart axes: 1,2 M / 845 k.
 export function moneyShort(amountMinor: number, locale: Locale = "fr"): string {
   const v = amountMinor / 100;
