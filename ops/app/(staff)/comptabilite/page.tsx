@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
+import { BILLING_KINDS } from "@/lib/invoicing";
 import { getLocale } from "@/lib/i18n";
 import { tx, MONTHS } from "@/lib/i18n-erp";
 import { requireStaffPage } from "@/lib/session";
@@ -20,7 +21,7 @@ export default async function AccountingYear({ searchParams }: { searchParams: P
   const to = new Date(year + 1, 0, 1);
   const [entries, invoices] = await Promise.all([
     prisma.accountingEntry.findMany({ where: { date: { gte: from, lt: to } }, select: { date: true } }),
-    prisma.invoice.findMany({ where: { issueDate: { gte: from, lt: to }, status: { notIn: ["draft", "cancelled"] } }, select: { issueDate: true } }),
+    prisma.invoice.findMany({ where: { kind: { in: [...BILLING_KINDS] }, issueDate: { gte: from, lt: to }, status: { notIn: ["draft", "cancelled"] } }, select: { issueDate: true } }),
   ]);
   const sales = Array(12).fill(0);
   const docs = Array(12).fill(0);
