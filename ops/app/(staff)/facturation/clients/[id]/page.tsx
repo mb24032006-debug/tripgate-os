@@ -70,7 +70,7 @@ export default async function BillingClientPage({
         <div className="kpi-card accent-blue">
           <div className="kc-label">{L("colInvoiced")}</div>
           <div className="kc-value">{invoicedTxt === "—" ? money(0, client.currency ?? "MAD", locale) : invoicedTxt}</div>
-          <div className="kc-sub">{billed.length} {L("navInvoices").toLowerCase()}</div>
+          <div className="kc-sub">{billed.length === 1 ? L("invoiceCountOne") : tx(locale, "invoiceCountMany", { count: billed.length })}</div>
         </div>
         <div className="kpi-card accent-green">
           <div className="kc-label">{L("colPaid")}</div>
