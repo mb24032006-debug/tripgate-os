@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Locale } from "@/lib/i18n";
 import { tx } from "@/lib/i18n-erp";
-import { STATUS_BADGE, type LedgerInvoice } from "@/lib/invoicing";
+import { docHref, STATUS_BADGE, type LedgerInvoice } from "@/lib/invoicing";
 import { fmtDate, money } from "@/lib/format";
 
 // Shared by the invoice and credit-note lists.
@@ -27,7 +27,7 @@ export default function InvoiceTable({ rows, locale, emptyLabel }: { rows: Ledge
           {rows.map((i) => (
             <tr key={i.id}>
               <td style={{ fontWeight: 700 }}>
-                <Link className="link" href={`/facturation/factures/${i.id}`}>{i.number ?? L("draftNumber")}</Link>
+                <Link className="link" href={docHref(i.kind, i.id)}>{i.number ?? L("draftNumber")}</Link>
               </td>
               <td>{i.clientName}</td>
               <td className="muted">{fmtDate(i.issueDate, locale)}</td>

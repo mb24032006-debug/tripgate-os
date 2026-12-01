@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { getLocale } from "@/lib/i18n";
 import { tx, MONTHS_SHORT } from "@/lib/i18n-erp";
 import { requireStaffPage } from "@/lib/session";
-import { loadInvoiceLedger } from "@/lib/invoicing";
+import { BILLING_KINDS, loadInvoiceLedger } from "@/lib/invoicing";
 import { fmtDate, money, moneyShort, pct } from "@/lib/format";
 import { computeQuoteTotal } from "@/lib/money";
 import BarChart from "../charts/BarChart";
@@ -28,9 +28,9 @@ export default async function FacturationDashboard({ searchParams }: { searchPar
     loadInvoiceLedger({ kind: "invoice", status: { in: ["issued", "paid"] }, issueDate: { gte: from, lt: to } }),
     prisma.invoice.aggregate({ where: { kind: "credit_note", status: { in: ["issued", "paid"] }, issueDate: { gte: from, lt: to } }, _sum: { totalTtcMinor: true } }),
     prisma.invoicePayment.findMany({ where: { paidAt: { gte: from, lt: to }, invoice: { kind: "invoice" } }, select: { paidAt: true, amountMinor: true } }),
-    prisma.invoice.count({ where: { status: "draft" } }),
+    prisma.invoice.count({ where: { kind: "invoice", status: "draft" } }),
     prisma.quote.findMany({ where: { status: "sent", trip: { archivedAt: null } }, include: { lines: true } }),
-    prisma.invoice.findMany({ select: { issueDate: true }, orderBy: { issueDate: "asc" }, take: 1 }),
+    prisma.invoice.findMany({ where: { kind: { in: [...BILLING_KINDS] } }, select: { issueDate: true }, orderBy: { issueDate: "asc" }, take: 1 }),
   ]);
 
   const invoicedMinor = ledger.reduce((s, i) => s + i.totalTtcMinor, 0) - (credits._sum.totalTtcMinor ?? 0);

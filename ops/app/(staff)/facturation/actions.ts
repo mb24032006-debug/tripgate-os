@@ -4,13 +4,20 @@ import { prisma } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireRole } from "@/lib/session";
-import { nextInvoiceNumber, recomputeInvoiceTotals, VAT_RATES } from "@/lib/invoicing";
+import {
+  docHref,
+  dueDateFor,
+  isPaymentTerm,
+  nextInvoiceNumber,
+  recomputeInvoiceTotals,
+  VAT_RATES,
+  DOC_LIST_PATH,
+  type DocKind,
+} from "@/lib/invoicing";
 import { optStr, parseAmountToMinor, parseDate, str } from "@/lib/format";
 
 // Invoicing is oversight-level money work — Manager+ for every mutation, same floor as the
 // existing Payments ledger. Every action re-checks the role itself (see lib/session.ts).
-
-const DEFAULT_TERMS_DAYS = 30;
 
 function refresh(invoiceId?: string) {
   revalidatePath("/facturation", "layout");
@@ -24,23 +31,42 @@ async function draftOrThrow(invoiceId: string) {
   return inv;
 }
 
-// The last ICE/address used for this customer — so a repeat business client never has to be
-// retyped. Customer itself carries no ICE column (that would mean altering a table the travel
-// engine owns); the invoice history is the source.
-async function lastClientIdentity(customerId: string) {
-  const last = await prisma.invoice.findFirst({
-    where: { customerId, OR: [{ clientIce: { not: null } }, { clientAddress: { not: null } }] },
-    orderBy: { createdAt: "desc" },
-    select: { clientIce: true, clientAddress: true },
-  });
-  return { clientIce: last?.clientIce ?? null, clientAddress: last?.clientAddress ?? null };
+const CREATABLE: DocKind[] = ["invoice", "purchase_order", "delivery_note"];
+function readKind(formData: FormData): DocKind {
+  const k = str(formData.get("kind"));
+  return (CREATABLE as string[]).includes(k) ? (k as DocKind) : "invoice";
 }
 
-export async function createInvoice(formData: FormData) {
+// What a new document inherits from the customer's billing profile (Facturation › Clients):
+// identity, currency, payment terms and VAT status. A field left blank on the profile falls back
+// to the last document sent to this customer, so older clients invoiced before profiles existed
+// still never need retyping. The values are copied onto the document — editing the client later
+// never rewrites a document already issued.
+async function clientDefaults(customerId: string) {
+  const [customer, last] = await Promise.all([
+    prisma.customer.findUniqueOrThrow({ where: { id: customerId } }),
+    prisma.invoice.findFirst({
+      where: { customerId, OR: [{ clientIce: { not: null } }, { clientAddress: { not: null } }] },
+      orderBy: { createdAt: "desc" },
+      select: { clientIce: true, clientAddress: true },
+    }),
+  ]);
+  return {
+    customer,
+    clientName: customer.name,
+    clientIce: customer.ice ?? last?.clientIce ?? null,
+    clientAddress: customer.address ?? last?.clientAddress ?? null,
+    currency: customer.currency ?? null,
+    paymentTerms: isPaymentTerm(customer.paymentTerms) ? customer.paymentTerms : null,
+    vatExempt: customer.vatApplicable === false,
+  };
+}
+
+export async function createDocument(formData: FormData) {
   await requireRole("manager");
+  const kind = readKind(formData);
   const source = str(formData.get("source"));
   const issueDate = new Date();
-  const dueDate = new Date(issueDate.getTime() + DEFAULT_TERMS_DAYS * 86_400_000);
   let invoiceId: string;
 
   if (source === "booking") {
@@ -54,26 +80,30 @@ export async function createInvoice(formData: FormData) {
       },
     });
     const quote = booking.quote;
-    const identity = await lastClientIdentity(booking.trip.customerId);
+    const d = await clientDefaults(booking.trip.customerId);
     // Lines carry the quote's own currency; a line priced in another currency is converted with
     // the rate already resolved on the quote, never silently reinterpreted.
     const toQuoteCurrency = (minor: number, line: { currency: string | null; fxRateToQuoteCurrency: number | null }) =>
       !line.currency || line.currency === quote.currency || line.fxRateToQuoteCurrency == null
         ? minor
         : Math.round(minor * line.fxRateToQuoteCurrency);
-    const fmtDay = (d: Date | null) => (d ? d.toLocaleDateString("fr-FR") : null);
+    const fmtDay = (day: Date | null) => (day ? day.toLocaleDateString("fr-FR") : null);
+    const notes = [booking.trip.reference ? `Dossier ${booking.trip.reference}` : null, d.vatExempt ? "Client exonéré de TVA." : null].filter(Boolean).join("\n");
     const inv = await prisma.invoice.create({
       data: {
+        kind,
         customerId: booking.trip.customerId,
         tripId: booking.tripId,
-        clientName: booking.trip.customer.name,
-        ...identity,
+        clientName: d.clientName,
+        clientIce: d.clientIce,
+        clientAddress: d.clientAddress,
+        paymentTerms: d.paymentTerms,
         issueDate,
-        dueDate,
+        dueDate: kind === "invoice" ? dueDateFor(issueDate, d.paymentTerms) : null,
         currency: quote.currency,
         // A booking invoice resells travel services — the travel-agency margin scheme by default.
         vatRegime: "margin",
-        notes: booking.trip.reference ? `Dossier ${booking.trip.reference}` : null,
+        notes: notes || null,
         lines: {
           create: quote.lines.map((l, i) => {
             const dates = [fmtDay(l.startDate), fmtDay(l.endDate)].filter(Boolean).join(" → ");
@@ -82,7 +112,7 @@ export async function createInvoice(formData: FormData) {
               quantity: l.quantity,
               unitPriceMinor: toQuoteCurrency(l.sellingPriceMinor, l),
               unitCostMinor: toQuoteCurrency(l.netCostMinor, l),
-              vatRate: 20,
+              vatRate: d.vatExempt ? 0 : 20,
               sortOrder: i,
             };
           }),
@@ -98,23 +128,93 @@ export async function createInvoice(formData: FormData) {
       customerId = c.id;
     }
     if (!customerId) throw new Error("Choose a customer or type a new customer name.");
-    const customer = await prisma.customer.findUniqueOrThrow({ where: { id: customerId } });
-    const identity = await lastClientIdentity(customerId);
+    const d = await clientDefaults(customerId);
     const inv = await prisma.invoice.create({
-      data: { customerId, clientName: customer.name, ...identity, issueDate, dueDate, vatRegime: "standard" },
+      data: {
+        kind,
+        customerId,
+        clientName: d.clientName,
+        clientIce: d.clientIce,
+        clientAddress: d.clientAddress,
+        paymentTerms: d.paymentTerms,
+        issueDate,
+        dueDate: kind === "invoice" ? dueDateFor(issueDate, d.paymentTerms) : null,
+        currency: d.currency ?? "MAD",
+        vatRegime: "standard",
+        notes: d.vatExempt ? "Client exonéré de TVA." : null,
+      },
     });
     invoiceId = inv.id;
   }
 
   await recomputeInvoiceTotals(invoiceId);
   refresh(invoiceId);
-  redirect(`/facturation/factures/${invoiceId}`);
+  redirect(docHref(kind, invoiceId));
+}
+
+// Purchase order → delivery note → invoice (or purchase order → invoice directly). The new
+// document starts as a draft carrying the same customer snapshot and lines, points back to its
+// source, and the source is marked "converted" so the lists show what's still to process.
+export async function convertDocument(formData: FormData) {
+  await requireRole("manager");
+  const id = str(formData.get("invoiceId"));
+  const target = str(formData.get("target")) === "delivery_note" ? "delivery_note" : "invoice";
+  const src = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: { lines: { orderBy: { sortOrder: "asc" } } } });
+  const allowed =
+    (src.kind === "purchase_order" && (target === "delivery_note" || target === "invoice")) ||
+    (src.kind === "delivery_note" && target === "invoice");
+  if (!allowed) throw new Error("This document can't be converted that way.");
+  if (src.status !== "issued" && src.status !== "converted") throw new Error("Issue the document before converting it.");
+  const issueDate = new Date();
+  const ref = src.number ? `Réf. ${src.number}` : null;
+  const notes = [src.notes, ref].filter(Boolean).join("\n") || null;
+  const doc = await prisma.invoice.create({
+    data: {
+      kind: target,
+      customerId: src.customerId,
+      tripId: src.tripId,
+      sourceId: src.id,
+      clientName: src.clientName,
+      clientIce: src.clientIce,
+      clientAddress: src.clientAddress,
+      paymentTerms: src.paymentTerms,
+      issueDate,
+      dueDate: target === "invoice" ? dueDateFor(issueDate, src.paymentTerms) : null,
+      currency: src.currency,
+      vatRegime: src.vatRegime,
+      notes,
+      lines: {
+        create: src.lines.map((l) => ({
+          description: l.description,
+          quantity: l.quantity,
+          unitPriceMinor: l.unitPriceMinor,
+          unitCostMinor: l.unitCostMinor,
+          vatRate: l.vatRate,
+          sortOrder: l.sortOrder,
+        })),
+      },
+    },
+  });
+  await prisma.invoice.update({ where: { id: src.id }, data: { status: "converted" } });
+  await recomputeInvoiceTotals(doc.id);
+  refresh(doc.id);
+  redirect(docHref(target, doc.id));
+}
+
+// A source document goes back to "issued" once nothing live is derived from it any more (its
+// derived draft was deleted, or the derived document was cancelled).
+async function releaseSource(sourceId: string | null) {
+  if (!sourceId) return;
+  const live = await prisma.invoice.count({ where: { sourceId, status: { not: "cancelled" } } });
+  if (live === 0) await prisma.invoice.updateMany({ where: { id: sourceId, status: "converted" }, data: { status: "issued" } });
 }
 
 export async function updateInvoiceHeader(formData: FormData) {
   await requireRole("manager");
   const id = str(formData.get("invoiceId"));
-  await draftOrThrow(id);
+  const current = await draftOrThrow(id);
+  const issueDate = parseDate(formData.get("issueDate")) ?? new Date();
+  const terms = isPaymentTerm(str(formData.get("paymentTerms"))) ? str(formData.get("paymentTerms")) : null;
   const regime = str(formData.get("vatRegime")) === "margin" ? "margin" : "standard";
   await prisma.invoice.update({
     where: { id },
@@ -122,9 +222,11 @@ export async function updateInvoiceHeader(formData: FormData) {
       clientName: str(formData.get("clientName")) || "—",
       clientIce: optStr(formData.get("clientIce")),
       clientAddress: optStr(formData.get("clientAddress")),
-      issueDate: parseDate(formData.get("issueDate")) ?? new Date(),
-      dueDate: parseDate(formData.get("dueDate")),
+      issueDate,
+      // Left blank on an invoice, the due date follows from the payment terms.
+      dueDate: parseDate(formData.get("dueDate")) ?? (current.kind === "invoice" && terms ? dueDateFor(issueDate, terms) : null),
       currency: (str(formData.get("currency")) || "MAD").toUpperCase().slice(0, 3),
+      paymentTerms: isPaymentTerm(str(formData.get("paymentTerms"))) ? str(formData.get("paymentTerms")) : null,
       vatRegime: regime,
       notes: optStr(formData.get("notes")),
     },
@@ -204,10 +306,11 @@ export async function issueInvoice(formData: FormData) {
 export async function deleteDraftInvoice(formData: FormData) {
   await requireRole("manager");
   const id = str(formData.get("invoiceId"));
-  await draftOrThrow(id);
+  const inv = await draftOrThrow(id);
   await prisma.invoice.delete({ where: { id } });
+  await releaseSource(inv.sourceId);
   refresh();
-  redirect("/facturation/factures");
+  redirect(DOC_LIST_PATH[inv.kind as DocKind] ?? "/facturation/factures");
 }
 
 // Cancelling is for a mistake caught before any money moved; once paid, the correction is a
@@ -217,7 +320,10 @@ export async function cancelInvoice(formData: FormData) {
   const id = str(formData.get("invoiceId"));
   const payments = await prisma.invoicePayment.count({ where: { invoiceId: id } });
   if (payments > 0) throw new Error("This invoice has payments — create a credit note instead.");
-  await prisma.invoice.update({ where: { id }, data: { status: "cancelled" } });
+  const derived = await prisma.invoice.count({ where: { sourceId: id, status: { not: "cancelled" } } });
+  if (derived > 0) throw new Error("This document has already been converted — cancel the document made from it first.");
+  const inv = await prisma.invoice.update({ where: { id }, data: { status: "cancelled" } });
+  await releaseSource(inv.sourceId);
   refresh(id);
 }
 
@@ -235,6 +341,7 @@ export async function createCreditNote(formData: FormData) {
       clientName: inv.clientName,
       clientIce: inv.clientIce,
       clientAddress: inv.clientAddress,
+      paymentTerms: inv.paymentTerms,
       currency: inv.currency,
       vatRegime: inv.vatRegime,
       notes: inv.number ? `Avoir sur la facture ${inv.number}` : null,
@@ -259,6 +366,7 @@ export async function addInvoicePayment(formData: FormData) {
   await requireRole("manager");
   const invoiceId = str(formData.get("invoiceId"));
   const inv = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { payments: true } });
+  if (inv.kind !== "invoice") throw new Error("Payments are recorded on invoices only.");
   if (inv.status === "draft" || inv.status === "cancelled") throw new Error("Issue the invoice before recording a payment.");
   const amountMinor = parseAmountToMinor(formData.get("amount"));
   if (!Number.isFinite(amountMinor) || amountMinor <= 0) throw new Error("Enter a positive amount.");
