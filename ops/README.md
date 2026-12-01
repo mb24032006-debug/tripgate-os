@@ -51,9 +51,12 @@ For the one-off setup commands below, use Neon's **unpooled** connection string 
 engine's advisory locks / prepared statements during DDL.
 
 On Vercel, `npm run vercel-build` (picked up automatically) runs `prisma migrate deploy` before
-`next build`, using `DATABASE_URL_UNPOOLED` (set by Neon's Vercel integration) or `DIRECT_URL`
-when present — see `prisma.config.ts`. A failed migration fails the build, so the previous
-deployment keeps serving. To apply migrations by hand instead:
+`next build` over the direct connection: `DATABASE_URL_UNPOOLED` (set by Neon's Vercel
+integration) or `DIRECT_URL` when present, otherwise `DATABASE_URL` with `-pooler` removed from
+the host (`prisma/direct-url.mjs`). Just before, `prisma/release-stale-migrate-lock.mjs` frees
+Prisma's migration lock if a killed build left it on a session idle for more than 2 minutes
+(symptom: P1002 "timed out trying to acquire a postgres advisory lock"). A failed migration fails
+the build, so the previous deployment keeps serving. To apply migrations by hand instead:
 
 ```bash
 DATABASE_URL=<unpooled Neon URL> npx prisma migrate deploy   # creates the schema
