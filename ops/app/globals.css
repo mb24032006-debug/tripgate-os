@@ -1900,3 +1900,125 @@ a.btn {
 .doc-sheet th {
   white-space: nowrap;
 }
+
+/* ---------- team accounts ---------- */
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  font-family: var(--font-cormorant), serif;
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--color-accent-gold);
+  border: 1.5px solid var(--gold-line);
+  background: radial-gradient(circle at 30% 25%, rgba(226, 194, 98, 0.18), transparent 70%);
+}
+.avatar.lg {
+  width: 64px;
+  height: 64px;
+  font-size: 1.5rem;
+}
+.team-table td {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+.team-table tr.me {
+  background: color-mix(in srgb, var(--color-accent-gold) 7%, transparent);
+}
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+}
+.pill {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border: 1px solid var(--color-border);
+  background: var(--surface-2);
+  color: var(--color-text-dark);
+  white-space: nowrap;
+}
+.pill.gold {
+  border-color: var(--gold-line);
+  background: color-mix(in srgb, var(--color-accent-gold) 14%, transparent);
+  color: var(--color-ext);
+}
+.pill.ok {
+  border-color: color-mix(in srgb, var(--color-green) 40%, transparent);
+  background: var(--color-green-soft);
+  color: var(--color-green);
+}
+.pill.off {
+  border-color: color-mix(in srgb, var(--color-danger) 40%, transparent);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.pill.dashed {
+  border-style: dashed;
+  border-color: var(--gold-line);
+  background: transparent;
+  color: var(--color-ext);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.temp-pw {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--gold-line);
+  background: color-mix(in srgb, var(--color-accent-gold) 8%, var(--surface));
+  margin-bottom: 18px;
+}
+.temp-pw code {
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--gold-line);
+  color: var(--heading);
+  user-select: all;
+}
+.role-options {
+  display: grid;
+  gap: 8px;
+}
+.role-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--surface-2);
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+.role-option:has(input:checked) {
+  border-color: var(--gold-line);
+  background: color-mix(in srgb, var(--color-accent-gold) 10%, var(--surface));
+}
+.role-option input {
+  width: auto !important;
+  flex: none;
+  margin-top: 3px;
+  accent-color: #c9a13b;
+}
+.role-option .ro-title {
+  font-weight: 700;
+  color: var(--heading);
+}

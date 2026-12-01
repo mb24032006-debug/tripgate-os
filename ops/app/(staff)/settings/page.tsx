@@ -45,12 +45,12 @@ const BACKOFFICE_LABELS: Record<BackofficeKey, ErpKey> = {
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ pwError?: string; pwSuccess?: string }>;
+  searchParams: Promise<{ pwError?: string; pwSuccess?: string; accountError?: string }>;
 }) {
   const staff = await requireStaffPage("agent");
   const locale = await getLocale();
   const isAdmin = roleAtLeast(staff.role, "administrator");
-  const { pwError, pwSuccess } = await searchParams;
+  const { pwError, pwSuccess, accountError } = await searchParams;
 
   const [{ operatingModel, enabledModules }, rates, company] = await Promise.all([
     getSettings(),
@@ -68,14 +68,25 @@ export default async function SettingsPage({
 
       <div className="card pad fade-in" style={{ marginBottom: 18 }}>
         <h3 style={{ marginBottom: 10, fontSize: "1rem" }}>{t(locale, "myAccountHeading")}</h3>
+        {accountError && (
+          <p className="login-error" style={{ color: "var(--color-danger)" }}>{tx(locale, `err_${accountError}` as ErpKey)}</p>
+        )}
         <form action={updateMyAccount} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
           <label style={{ fontSize: "0.8rem" }}>
             <div className="muted">{t(locale, "myAccountNameLabel")}</div>
             <input type="text" name="name" defaultValue={staff.name} required />
           </label>
           <label style={{ fontSize: "0.8rem" }}>
-            <div className="muted">{t(locale, "myAccountEmailLabel")}</div>
-            <input type="email" name="email" defaultValue={staff.email} required />
+            <div className="muted">{tx(locale, "jobTitle")}</div>
+            <input type="text" name="jobTitle" defaultValue={staff.jobTitle ?? ""} />
+          </label>
+          <label style={{ fontSize: "0.8rem" }}>
+            <div className="muted">{tx(locale, "colUsername")}</div>
+            <input type="text" name="username" defaultValue={staff.username ?? ""} autoCapitalize="none" spellCheck={false} />
+          </label>
+          <label style={{ fontSize: "0.8rem" }}>
+            <div className="muted">{tx(locale, "emailOptional")}</div>
+            <input type="email" name="email" defaultValue={staff.email ?? ""} />
           </label>
           <SubmitButton className="btn btn-primary" pendingLabel={t(locale, "savingButton")}>{t(locale, "saveAccountButton")}</SubmitButton>
         </form>

@@ -43,7 +43,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <div className="lf-label">{tx(locale, "loginIdLabel")}</div>
             <div className="login-input">
               <Icon name="user" size={16} className="lead" />
-              <input type="email" name="email" required autoFocus autoComplete="username" placeholder={tx(locale, "loginIdPlaceholder")} />
+              <input type="text" name="identifier" required autoFocus autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder={tx(locale, "loginIdPlaceholder")} />
             </div>
           </label>
           <PasswordField label={tx(locale, "loginPwLabel")} toggleLabel={tx(locale, "showPassword")} />

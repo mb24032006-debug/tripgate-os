@@ -12,7 +12,7 @@ import NavLinks from "./NavLinks";
 import NotificationBell from "./NotificationBell";
 import Link from "next/link";
 import { buildModules, loadNavCounts } from "@/lib/modules";
-import { tx } from "@/lib/i18n-erp";
+import { tx, type ErpKey } from "@/lib/i18n-erp";
 import { SearchIcon } from "./icons";
 
 // The staff app shell (module-aware sidebar, topbar search, locale switcher, mobile nav toggle) — everything
@@ -76,7 +76,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
           />
           <div className="sidebar-user">
             <div style={{ fontWeight: 700 }}>{staff.name}</div>
-            <div className="role">{statusLabel(locale, staff.role)}</div>
+            <div className="role">{staff.jobTitle ?? tx(locale, `role_${staff.role}` as ErpKey)}</div>
           </div>
         </aside>
         <div style={{ flex: 1, minWidth: 0 }}>

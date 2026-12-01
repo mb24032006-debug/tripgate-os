@@ -7,16 +7,22 @@ import { hashPassword, verifyPassword } from "@/lib/auth";
 import { requireRole } from "@/lib/session";
 import { BACKOFFICE_MODULE_KEYS } from "@/lib/settings";
 import { optStr, parseAmountToMinor, str } from "@/lib/format";
+import { USERNAME_RE } from "@/lib/staff";
 
 // Every signed-in staff member can edit their own name/email — no role floor beyond being logged
 // in at all, same baseline as everything else in this app that isn't explicitly gated higher.
 export async function updateMyAccount(formData: FormData) {
   const staff = await requireRole("agent");
   const name = String(formData.get("name") ?? "").trim();
-  const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  if (!name || !email) throw new Error("Name and email are required.");
+  const email = String(formData.get("email") ?? "").trim().toLowerCase() || null;
+  const username = String(formData.get("username") ?? "").trim().toLowerCase() || null;
+  const jobTitle = String(formData.get("jobTitle") ?? "").trim() || null;
+  if (!name) redirect("/settings?accountError=name_required");
+  if (username && !USERNAME_RE.test(username)) redirect("/settings?accountError=username_invalid");
+  if (username && (await prisma.staff.findFirst({ where: { username, NOT: { id: staff.id } } }))) redirect("/settings?accountError=username_taken");
+  if (email && (await prisma.staff.findFirst({ where: { email, NOT: { id: staff.id } } }))) redirect("/settings?accountError=email_taken");
 
-  await prisma.staff.update({ where: { id: staff.id }, data: { name, email } });
+  await prisma.staff.update({ where: { id: staff.id }, data: { name, email, username, jobTitle } });
   revalidatePath("/settings");
   revalidatePath("/", "layout");
 }

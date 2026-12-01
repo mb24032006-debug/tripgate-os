@@ -7,7 +7,19 @@ import { roleAtLeast, type Role } from "./auth";
 export const SESSION_COOKIE_NAME = "tg_session";
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
-export type CurrentStaff = { id: string; name: string; email: string; role: string };
+export type CurrentStaff = {
+  id: string;
+  name: string;
+  email: string | null;
+  username: string | null;
+  jobTitle: string | null;
+  role: string;
+  mustChangePassword: boolean;
+};
+
+// The page a holder of a temporary password is sent to before anything else (outside the staff
+// shell, so it can't redirect to itself).
+export const CHANGE_PASSWORD_PATH = "/changer-mot-de-passe";
 
 // remember=false gives a browser-session cookie (gone when the browser closes) — the "Se souvenir de
 // moi" box on the sign-in page; the server-side Session row keeps its normal expiry either way.
@@ -45,7 +57,16 @@ export const getCurrentStaff = cache(async (): Promise<CurrentStaff | null> => {
   // A disabled Staff account's existing sessions stop working the instant status flips — this is
   // the actual revocation mechanism disabling an account is for.
   if (!session || session.expiresAt.getTime() < Date.now() || session.staff.status !== "active") return null;
-  return { id: session.staff.id, name: session.staff.name, email: session.staff.email, role: session.staff.role };
+  const st = session.staff;
+  return {
+    id: st.id,
+    name: st.name,
+    email: st.email,
+    username: st.username,
+    jobTitle: st.jobTitle,
+    role: st.role,
+    mustChangePassword: st.mustChangePassword,
+  };
 });
 
 // The page/layout-level check: no session -> /login; wrong role -> back to the dashboard, not a
@@ -53,6 +74,8 @@ export const getCurrentStaff = cache(async (): Promise<CurrentStaff | null> => {
 export async function requireStaffPage(min: Role = "agent"): Promise<CurrentStaff> {
   const staff = await getCurrentStaff();
   if (!staff) redirect("/login");
+  // A temporary password must be replaced before the holder can use anything.
+  if (staff.mustChangePassword) redirect(CHANGE_PASSWORD_PATH);
   if (!roleAtLeast(staff.role, min)) redirect("/");
   return staff;
 }
@@ -66,6 +89,7 @@ export async function requireStaffPage(min: Role = "agent"): Promise<CurrentStaf
 export async function requireRole(min: Role): Promise<CurrentStaff> {
   const staff = await getCurrentStaff();
   if (!staff) throw new Error("You must be signed in to do this.");
+  if (staff.mustChangePassword) throw new Error("Choose your own password first.");
   if (!roleAtLeast(staff.role, min)) throw new Error("You don't have permission to do this.");
   return staff;
 }

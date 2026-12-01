@@ -102,3 +102,16 @@ gating, live counts) and its own KPI dashboard.
   editable in Paie › Paramètres; `lib/payroll.ts` holds the defaults. Indicative calculation —
   payslips must be checked before payment.
 - Strings for these modules live in `lib/i18n-erp.ts` (FR/EN), separate from `lib/i18n.ts`.
+
+## Team accounts (Équipe & accès)
+
+- Staff sign in with their **identifiant** (`prenom.nom`) or e-mail. E-mail is optional.
+- Administrators create accounts in Équipe & accès (identifiant auto-generated from the name when
+  left empty) and issue a **temporary password** ("Générer un mot de passe provisoire"), shown once
+  through a 2-minute httpOnly flash cookie, never in a URL. The holder is sent to
+  `/changer-mot-de-passe` at next sign-in and can't reach anything else until they choose their own.
+- New accounts start with an unusable random password until a temporary one is issued.
+- Access levels: Collaborateur (`agent`), Responsable (`manager`), Administrateur (`administrator`).
+  The last active Administrator can't be demoted or disabled; disabling signs out open sessions.
+- Migration `20261201090000_staff_accounts` adds `username`, `jobTitle`, `mustChangePassword`,
+  `lastLoginAt` and makes `email` optional.
