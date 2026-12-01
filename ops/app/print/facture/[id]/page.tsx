@@ -15,7 +15,7 @@ export default async function PrintInvoice({ params }: { params: Promise<{ id: s
   const locale = await getLocale();
   const { id } = await params;
   const [invoice, company] = await Promise.all([
-    prisma.invoice.findUnique({ where: { id }, include: { lines: { orderBy: { sortOrder: "asc" } }, creditedInvoice: { select: { number: true } } } }),
+    prisma.invoice.findUnique({ where: { id }, include: { lines: { orderBy: { sortOrder: "asc" } }, creditedInvoice: { select: { number: true } }, source: { select: { kind: true, number: true } } } }),
     prisma.companyProfile.findFirst(),
   ]);
   if (!invoice) notFound();
