@@ -9,6 +9,76 @@ import type { Locale } from "./i18n";
 export type VatRegime = "standard" | "margin";
 export const VAT_RATES = [20, 10, 0] as const;
 
+// Document kinds sharing the Invoice table. Only BILLING_KINDS carry money owed: they feed
+// receivables, accounting and dashboards. Purchase orders and delivery notes are commercial
+// documents that lead to an invoice.
+export const BILLING_KINDS = ["invoice", "credit_note"] as const;
+export const DOC_KINDS = ["invoice", "credit_note", "purchase_order", "delivery_note"] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+export const DOC_PREFIX: Record<DocKind, string> = { invoice: "FA", credit_note: "AV", purchase_order: "BC", delivery_note: "BL" };
+// List page of each kind (detail pages all live under /facturation/factures/[id]).
+export const DOC_LIST_PATH: Record<DocKind, string> = {
+  invoice: "/facturation/factures",
+  credit_note: "/facturation/avoirs",
+  purchase_order: "/facturation/bons-de-commande",
+  delivery_note: "/facturation/bons-de-livraison",
+};
+// Detail page of a document — purchase orders and delivery notes open under their own list so the
+// sidebar keeps the right entry highlighted; invoices and credit notes share /factures.
+export function docHref(kind: string, id: string): string {
+  if (kind === "purchase_order") return `/facturation/bons-de-commande/${id}`;
+  if (kind === "delivery_note") return `/facturation/bons-de-livraison/${id}`;
+  return `/facturation/factures/${id}`;
+}
+export function isBillingKind(kind: string): boolean {
+  return kind === "invoice" || kind === "credit_note";
+}
+export function isDocKind(k: string | null | undefined): k is DocKind {
+  return !!k && (DOC_KINDS as readonly string[]).includes(k);
+}
+
+// Payment terms (modalités de paiement) — the code is stored on the client and snapshotted on
+// each document; the due date follows from it.
+export const PAYMENT_TERMS = ["on_receipt", "days_15", "days_30", "days_45", "days_60", "days_90", "eom_30", "deposit_50"] as const;
+export type PaymentTerm = (typeof PAYMENT_TERMS)[number];
+export function isPaymentTerm(v: string | null | undefined): v is PaymentTerm {
+  return !!v && (PAYMENT_TERMS as readonly string[]).includes(v);
+}
+export function dueDateFor(issueDate: Date, term: string | null | undefined): Date {
+  const d = new Date(issueDate);
+  switch (term) {
+    case "on_receipt":
+    case "deposit_50":
+      return d;
+    case "days_15":
+      d.setDate(d.getDate() + 15);
+      return d;
+    case "days_45":
+      d.setDate(d.getDate() + 45);
+      return d;
+    case "days_60":
+      d.setDate(d.getDate() + 60);
+      return d;
+    case "days_90":
+      d.setDate(d.getDate() + 90);
+      return d;
+    case "eom_30": {
+      // 30 days, then to the end of that month.
+      d.setDate(d.getDate() + 30);
+      return new Date(d.getFullYear(), d.getMonth() + 1, 0, 12);
+    }
+    case "days_30":
+    default:
+      d.setDate(d.getDate() + 30);
+      return d;
+  }
+}
+
+export const CLIENT_TYPES = ["company", "key_account", "administration", "association", "individual", "other"] as const;
+export const CURRENCIES = ["MAD", "EUR", "USD", "SAR"] as const;
+// Client types whose invoices must carry their ICE (flagged when it's missing).
+export const ICE_EXPECTED = new Set<string>(["company", "key_account", "administration"]);
+
 type LineInput = { quantity: number; unitPriceMinor: number; vatRate: number; unitCostMinor: number };
 export type LineAmounts = { htMinor: number; vatMinor: number; ttcMinor: number; costMinor: number };
 
@@ -57,9 +127,9 @@ export async function recomputeInvoiceTotals(invoiceId: string) {
   });
 }
 
-// FA-2026-0001 / AV-2026-0001 — one gap-free sequence per kind per year, assigned only at issue.
+// FA-2026-0001 / AV-… / BC-… / BL-… — one gap-free sequence per kind per year, assigned only at issue.
 export async function nextInvoiceNumber(kind: string, year: number): Promise<string> {
-  const prefix = `${kind === "credit_note" ? "AV" : "FA"}-${year}-`;
+  const prefix = `${isDocKind(kind) ? DOC_PREFIX[kind] : "FA"}-${year}-`;
   const last = await prisma.invoice.findFirst({
     where: { number: { startsWith: prefix } },
     orderBy: { number: "desc" },
@@ -69,7 +139,7 @@ export async function nextInvoiceNumber(kind: string, year: number): Promise<str
   return `${prefix}${String(n).padStart(4, "0")}`;
 }
 
-export type DisplayStatus = "draft" | "issued" | "partial" | "paid" | "overdue" | "cancelled";
+export type DisplayStatus = "draft" | "issued" | "partial" | "paid" | "overdue" | "cancelled" | "converted";
 
 // Stored status says where the document is in its life (draft → issued → paid / cancelled); the
 // displayed one also folds in payments received and the due date, which change on their own.
@@ -79,6 +149,8 @@ export function displayStatus(
   now = new Date(),
 ): DisplayStatus {
   if (inv.status === "draft" || inv.status === "cancelled") return inv.status;
+  // Purchase orders / delivery notes: issued, then "converted" once the next document exists.
+  if (inv.kind === "purchase_order" || inv.kind === "delivery_note") return inv.status === "converted" ? "converted" : "issued";
   if (inv.status === "paid" || (inv.totalTtcMinor > 0 && paidMinor >= inv.totalTtcMinor)) return "paid";
   if (inv.kind === "invoice" && inv.dueDate && inv.dueDate.getTime() < now.getTime()) return "overdue";
   if (paidMinor > 0) return "partial";
@@ -96,6 +168,7 @@ export const STATUS_BADGE: Record<DisplayStatus, string> = {
   paid: "success",
   overdue: "danger",
   cancelled: "",
+  converted: "success",
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -206,7 +279,9 @@ export async function loadInvoiceLedger(where: Prisma.InvoiceWhereInput = {}) {
   return rows.map((inv) => {
     const paidMinor = sumPaid(inv.payments);
     const creditedMinor = inv.creditNotes.reduce((s, c) => s + c.totalTtcMinor, 0);
-    const balanceMinor = inv.status === "cancelled" || inv.status === "draft" ? 0 : Math.max(0, inv.totalTtcMinor - paidMinor - creditedMinor);
+    // Purchase orders and delivery notes never carry a balance — the invoice made from them does.
+    const balanceMinor =
+      inv.status === "cancelled" || inv.status === "draft" || !isBillingKind(inv.kind) ? 0 : Math.max(0, inv.totalTtcMinor - paidMinor - creditedMinor);
     const status = displayStatus(inv, paidMinor + creditedMinor, now);
     return { ...inv, paidMinor, creditedMinor, balanceMinor, display: status };
   });

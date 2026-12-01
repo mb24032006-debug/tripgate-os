@@ -55,9 +55,9 @@ export const loadNavCounts = cache(async () => {
     prisma.invoice.count({ where: { kind: "credit_note" } }),
     prisma.invoicePayment.count(),
     prisma.invoice.count({ where: { kind: "invoice", status: "issued", dueDate: { lt: now } } }),
-    prisma.invoice.count({ where: { status: "draft" } }),
+    prisma.invoice.count({ where: { kind: "invoice", status: "draft" } }),
     prisma.accountingEntry.findMany({ where: { date: { gte: yearStart } }, select: { date: true } }),
-    prisma.invoice.findMany({ where: { issueDate: { gte: yearStart }, status: { not: "draft" } }, select: { issueDate: true } }),
+    prisma.invoice.findMany({ where: { kind: { in: ["invoice", "credit_note"] }, issueDate: { gte: yearStart }, status: { notIn: ["draft", "cancelled"] } }, select: { issueDate: true } }),
     prisma.employee.count({ where: { status: "active" } }),
     prisma.employee.count({ where: { status: "active", contractEnd: { not: null } } }),
     prisma.leaveRequest.count({ where: { status: "pending" } }),
@@ -65,6 +65,10 @@ export const loadNavCounts = cache(async () => {
     prisma.payslip.count({ where: { period: `${year}-${String(now.getMonth() + 1).padStart(2, "0")}` } }),
     prisma.companyDocument.groupBy({ by: ["folder"], _count: { _all: true } }),
     prisma.companyDocument.count({ where: { expiresAt: { lte: in60 } } }),
+    // "À traiter": issued purchase orders / delivery notes not yet turned into the next document.
+    prisma.invoice.count({ where: { kind: "purchase_order", status: "issued" } }),
+    prisma.invoice.count({ where: { kind: "delivery_note", status: "issued" } }),
+    prisma.customer.count({ where: { archivedAt: null, OR: [{ clientType: { not: null } }, { invoices: { some: {} } }] } }),
   ]).catch((e) => {
     console.error("Back-office tables unavailable — has the back-office migration been applied?", e);
     return null;
@@ -75,7 +79,8 @@ export const loadNavCounts = cache(async () => {
     employees, contracts, pendingLeave, endingContracts,
     payslipsThisMonth,
     docsByFolder, docsAlert,
-  ] = backoffice ?? [0, 0, 0, 0, 0, [], [], 0, 0, 0, 0, 0, [], 0];
+    openPurchaseOrders, openDeliveryNotes, billingClients,
+  ] = backoffice ?? [0, 0, 0, 0, 0, [], [], 0, 0, 0, 0, 0, [], 0, 0, 0, 0];
 
   const byMonth: Record<string, number> = {};
   const bump = (d: Date) => {
@@ -89,6 +94,7 @@ export const loadNavCounts = cache(async () => {
     backofficeReady: backoffice !== null,
     trips, openQuotes, bookings, newLeads, customers, notificationsUnread,
     invoices, creditNotes, receipts, overdueInvoices, draftInvoices,
+    openPurchaseOrders, openDeliveryNotes, billingClients,
     accountingByMonth: byMonth,
     employees, contracts, pendingLeave, endingContracts,
     payslipsThisMonth,
@@ -190,13 +196,24 @@ export function buildModules(locale: Locale, role: string, enabledRaw: EnabledMo
           title: L("navCreate"),
           items: [
             { href: "/facturation/factures/nouvelle", label: L("navNewInvoice"), icon: "plus" },
+            { href: "/facturation/bons-de-commande/nouveau", label: L("navPurchaseOrder"), icon: "cart" },
+            { href: "/facturation/bons-de-livraison/nouveau", label: L("navDeliveryNote"), icon: "box" },
             ...(enabled.quotes ? [{ href: "/quotes", label: L("navQuotes"), icon: "file" as IconName }] : []),
+          ],
+        },
+        {
+          title: L("navClientsSection"),
+          items: [
+            { href: "/facturation/clients/nouveau", label: L("navNewClient"), icon: "user" },
+            { href: "/facturation/clients", label: L("navBillingClients"), icon: "users", count: c.billingClients },
           ],
         },
         {
           title: L("navFollowUp"),
           items: [
             { href: "/facturation/factures", label: L("navInvoices"), icon: "receipt", count: c.invoices, alert: c.overdueInvoices > 0 },
+            { href: "/facturation/bons-de-commande", label: L("navPurchaseOrders"), icon: "cart", count: c.openPurchaseOrders },
+            { href: "/facturation/bons-de-livraison", label: L("navDeliveryNotes"), icon: "box", count: c.openDeliveryNotes },
             { href: "/facturation/avoirs", label: L("navCreditNotes"), icon: "undo", count: c.creditNotes },
             { href: "/facturation/reglements", label: L("navReceipts"), icon: "coins", count: c.receipts },
           ],
