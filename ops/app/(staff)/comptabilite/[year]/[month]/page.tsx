@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { BILLING_KINDS } from "@/lib/invoicing";
 import { getLocale } from "@/lib/i18n";
 import { tx, MONTHS } from "@/lib/i18n-erp";
 import { requireStaffPage } from "@/lib/session";
@@ -23,7 +24,7 @@ export default async function AccountingMonth({ params }: { params: Promise<{ ye
   const { start, end } = monthRange(year, month - 1);
 
   const [invoices, entries] = await Promise.all([
-    prisma.invoice.findMany({ where: { issueDate: { gte: start, lt: end }, status: { notIn: ["draft", "cancelled"] } }, select: { kind: true, totalTtcMinor: true, totalVatMinor: true } }),
+    prisma.invoice.findMany({ where: { kind: { in: [...BILLING_KINDS] }, issueDate: { gte: start, lt: end }, status: { notIn: ["draft", "cancelled"] } }, select: { kind: true, totalTtcMinor: true, totalVatMinor: true } }),
     prisma.accountingEntry.findMany({ where: { date: { gte: start, lt: end } } }),
   ]);
   const sign = (k: string) => (k === "credit_note" ? -1 : 1);
